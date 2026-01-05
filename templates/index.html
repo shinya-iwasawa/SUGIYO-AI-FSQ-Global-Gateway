@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>SUGIYO AI-FSQ Global Gateway</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root { --navy: #002366; --gold: #C5A059; --light-bg: #f4f7f9; }
+        body { font-family: 'Helvetica Neue', Arial, sans-serif; background: var(--light-bg); margin: 0; padding: 20px; }
+        .container { max-width: 1000px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+        .header { display: flex; align-items: center; border-bottom: 2px solid var(--navy); padding-bottom: 15px; margin-bottom: 25px; }
+        .logo { height: 50px; margin-right: 20px; }
+        h1 { color: var(--navy); margin: 0; font-size: 24px; }
+        .input-group { display: flex; gap: 10px; margin-bottom: 20px; background: #eee; padding: 15px; border-radius: 8px; }
+        input, select, button { padding: 12px; border-radius: 6px; border: 1px solid #ccc; font-size: 16px; }
+        button { background: var(--navy); color: white; cursor: pointer; border: none; transition: 0.3s; font-weight: bold; }
+        button:hover { background: #003399; }
+        .result-card { border: 2px solid var(--navy); border-radius: 8px; padding: 20px; margin-top: 20px; display: none; }
+        .status-badge { font-size: 24px; font-weight: bold; padding: 10px 20px; border-radius: 50px; display: inline-block; margin-bottom: 15px; }
+        .pass { background: #d4edda; color: #155724; border: 2px solid #c3e6cb; }
+        .fail { background: #f8d7da; color: #721c24; border: 2px solid #f5c6cb; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th { background: var(--navy); color: white; padding: 12px; text-align: left; }
+        td { padding: 12px; border-bottom: 1px solid #ddd; font-size: 14px; vertical-align: top; }
+        .hs-alert { background: #fff3cd; border-left: 5px solid #ffca2c; padding: 15px; margin: 15px 0; border-radius: 4px; display: none; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <img src="/static/logo.png" class="logo" alt="SUGIYO Logo">
+        <h1>AI-FSQ Global Gateway</h1>
+    </div>
+
+    <div class="input-group">
+        <input type="text" id="janInput" placeholder="JANコードを入力" style="flex: 2;">
+        <select id="countrySelect" style="flex: 1;">
+            <option value="Malaysia">Malaysia (Food Regs 1985)</option>
+            <option value="USA">USA (FDA CFR 21)</option>
+            <option value="Saudi Arabia">Saudi Arabia (GSO)</option>
+            <option value="Thailand">Thailand (MOPH)</option>
+        </select>
+        <button onclick="runJudge()"><i class="fas fa-robot"></i> AI判定実行</button>
+    </div>
+
+    <div id="resultCard" class="result-card">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+            <div>
+                <div id="statusBadge" class="status-badge"></div>
+                <h2 id="productName" style="margin: 0 0 10px 0;"></h2>
+            </div>
+            <button onclick="exportPDF()" style="background: var(--gold);"><i class="fas fa-file-pdf"></i> PDF出力</button>
+        </div>
+
+        <div id="hsAlert" class="hs-alert">
+            <strong>⚠️ AI修正提案:</strong> HSコードを <span id="suggestedHS" style="font-weight:bold; color:red;"></span> に更新することを推奨します。
+            <button onclick="updateHS()" style="padding: 5px 10px; margin-left: 10px; font-size: 12px;">承認してDBを更新</button>
+        </div>
+
+        <p><strong>総合見解:</strong> <span id="overallReason"></span></p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>成分</th>
+                    <th>判定</th>
+                    <th>条文番号</th>
+                    <th>具体的条文 (日英併記)</th>
+                </tr>
+            </thead>
+            <tbody id="detailsTable"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let currentJan = "";
+    let currentCountry = "";
+
+    async function runJudge() {
+        const jan = document.getElementById('janInput').value;
+        const country = document.getElementById('countrySelect').value;
+        if(!jan) return alert("JANコードを入力してください");
+
+        // ローディング表示
+        document.getElementById('resultCard').style.display = "none";
+        
+        try {
+            const res = await fetch('/judge', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ jan, country })
+            });
+            const data = await res.json();
+
+            // データのマッピング (undefined対策)
+            const status = data.status || data.judgment || "FAIL";
+            const reason = data.overall_reason || data.reason || "判定完了";
+            const details = data.details || [];
+
+            // 表示更新
+            const badge = document.getElementById('statusBadge');
+            badge.innerText = "判定結果: " + status;
+            badge.className = "status-badge " + (status.includes("PASS") ? "pass" : "fail");
+            
+            document.getElementById('overallReason').innerText = reason;
+            document.getElementById('resultCard').style.display = "block";
+            currentJan = jan;
+            currentCountry = country;
+
+            // HSコード提案の処理
+            if(data.needs_correction) {
+                document.getElementById('hsAlert').style.display = "block";
+                document.getElementById('suggestedHS').innerText = data.suggested_hscode;
+            } else {
+                document.getElementById('hsAlert').style.display = "none";
+            }
+
+            // テーブル描画
+            const tbody = document.getElementById('detailsTable');
+            tbody.innerHTML = "";
+            details.forEach(item => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${item.ingredient || ''}</td>
+                    <td><b style="color:${(item.judgment||'').includes('OK')?'green':'red'}">${item.judgment || ''}</b></td>
+                    <td>${item.regulation || ''}</td>
+                    <td>${(item.remark || '').replace(/\n/g, '<br>')}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+        } catch (e) {
+            alert("エラーが発生しました: " + e);
+        }
+    }
+
+    function exportPDF() {
+        window.location.href = `/export_pdf?jan=${currentJan}&country=${currentCountry}`;
+    }
+
+    async function updateHS() {
+        const newHS = document.getElementById('suggestedHS').innerText;
+        const res = await fetch('/apply_correction', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ jan: currentJan, field: 'hs_code', new_value: newHS })
+        });
+        if(res.ok) alert("DBを更新しました");
+    }
+</script>
+
+</body>
+</html>
