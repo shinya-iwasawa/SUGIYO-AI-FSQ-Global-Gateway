@@ -1,0 +1,33 @@
+name: DB Auto Sync to TradeMaster
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'trade_portal.db' # このDBファイルが更新された時だけ実行
+
+jobs:
+  copy-db:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v3
+
+      - name: Copy and Push DB to trademaster-app
+        uses: dmnemec/copy_file_to_another_repo_action@main
+        env:
+          API_TOKEN_GITHUB: ${{ secrets.SYNC_TOKEN }}
+        with:
+          # 同期元のファイル
+          source_file: 'trade_portal.db'
+          
+          # 同期先リポジトリ（ユーザー名/リポジトリ名）
+          destination_repo: 'shinya-iwasawa/trademaster-app'
+          
+          # 同期先の配置場所（ルート直下）
+          destination_folder: '.'
+          
+          user_email: 'shinya-iwasawa@example.com' 
+          user_name: 'shinya-iwasawa'
+          commit_message: 'Auto-sync: update trade_portal.db from Global Gateway'
